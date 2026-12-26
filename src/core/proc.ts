@@ -1,4 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
+import { accessSync, constants as fsConstants, existsSync, statSync } from "node:fs";
+import { delimiter, join } from "node:path";
 
 export interface CaptureResult {
   code: number | null;
@@ -79,34 +81,50 @@ export function runCaptureSync(cmd: string, args: string[], timeoutMs = 2000): C
   };
 }
 
-/** Find an executable on PATH (or verify an absolute path exists). */
+/**
+ * Find an executable on PATH (or verify an absolute path exists).
+ * Pure filesystem checks: no child processes are spawned, which keeps repeated lookups
+ * fast on Windows (where spawning `where` per candidate made `earful setup` very slow).
+ */
 export function findBinary(name: string, extraPaths: string[] = []): string | null {
-  const candidates: string[] = [];
-  if (name.includes("/") || name.includes("\\")) {
-    candidates.push(name);
-  } else if (typeof Bun !== "undefined" && typeof Bun.which === "function") {
+  const hasPathSeparator = name.includes("/") || name.includes("\\");
+  if (!hasPathSeparator && typeof Bun !== "undefined" && typeof Bun.which === "function") {
     const found = Bun.which(name);
     if (found) return found;
   }
-  if (!(name.includes("/") || name.includes("\\"))) {
-    const pathEnv = process.env.PATH || "";
-    const sep = process.platform === "win32" ? ";" : ":";
-    const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
-    for (const dir of pathEnv.split(sep)) {
-      if (!dir) continue;
-      for (const ext of exts) candidates.push(`${dir}/${name}${ext}`);
+
+  const candidates: string[] = [];
+  if (hasPathSeparator) {
+    candidates.push(name);
+  } else {
+    const pathEnv = process.env.PATH || process.env.Path || "";
+    const dirs = pathEnv.split(delimiter).filter(Boolean);
+    if (process.platform === "win32") {
+      const pathExt = (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD")
+        .split(";")
+        .map((e) => e.trim())
+        .filter(Boolean);
+      const names = new Set<string>([name]);
+      for (const ext of pathExt) {
+        if (!name.toLowerCase().endsWith(ext.toLowerCase())) names.add(name + ext);
+      }
+      for (const dir of dirs) {
+        for (const candidateName of names) candidates.push(join(dir, candidateName));
+      }
+    } else {
+      for (const dir of dirs) candidates.push(join(dir, name));
     }
   }
   candidates.push(...extraPaths);
+
   for (const candidate of candidates) {
     try {
-      const res = spawnSync(process.platform === "win32" ? "where" : "test", process.platform === "win32" ? [candidate] : ["-x", candidate], {
-        stdio: "ignore",
-        windowsHide: true,
-      });
-      if (res.status === 0) return candidate;
+      if (!existsSync(candidate)) continue;
+      if (!statSync(candidate).isFile()) continue;
+      if (process.platform !== "win32") accessSync(candidate, fsConstants.X_OK);
+      return candidate;
     } catch {
-      // ignore
+      // keep looking
     }
   }
   return null;
