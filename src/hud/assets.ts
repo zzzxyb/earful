@@ -60,6 +60,11 @@ export const HUD_HTML = `<!doctype html>
   @keyframes pulse { 50% { opacity: 0.45; } }
   .conn { font-size: 12px; color: var(--faint); }
   .conn.on { color: var(--green); }
+  a.settings-link {
+    font-size: 12.5px; color: #c4b5fd; text-decoration: none; padding: 6px 11px;
+    border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2);
+  }
+  a.settings-link:hover { border-color: rgba(124, 92, 255, 0.55); }
 
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 18px; align-items: start; }
   .card {
@@ -145,6 +150,7 @@ export const HUD_HTML = `<!doctype html>
     <div class="status-row">
       <span class="conn" id="conn">连接中…</span>
       <span class="pill" id="statusPill" data-status="idle"><span class="dot"></span><span id="statusText">空闲</span></span>
+      <a class="settings-link" id="settingsLink" href="/setup">⚙ 设置</a>
     </div>
   </header>
 
@@ -184,6 +190,8 @@ export const HUD_HTML = `<!doctype html>
 <script>
 (function () {
   var token = new URLSearchParams(location.search).get('token') || '';
+  var settingsLink = document.getElementById('settingsLink');
+  if (settingsLink) settingsLink.href = '/setup?token=' + encodeURIComponent(token);
   var current = null;
   var recent = [];
   var noticeTimer = null;

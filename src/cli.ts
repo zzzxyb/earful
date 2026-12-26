@@ -69,8 +69,10 @@ const HELP = `${NAME} ${VERSION} — 把任何 AI 的长回答，讲成老师上
   （Linux：用 earful config set clipboard.watch true + 系统快捷键绑定 earful --force --source clipboard）
 
 接入 agent：
-  earful setup                     交互式配置，并自动接入 Claude Code / Codex / Orca
-  earful setup --yes               无交互，按检测结果自动接入
+  earful setup                     打开网页设置向导（推荐：点按钮配置 agent / 模型 / 语音 / 自启）
+  earful setup --cli               终端交互式配置（旧版）
+  earful setup --no-open           只打印网页设置地址，不自动打开浏览器
+  earful setup --yes               无交互，按检测结果自动接入（脚本 / 自动化）
   earful setup --agents claude-code,codex,orca --llm-key <key>
   earful uninstall-hooks           移除 Claude Code / Codex 的 hook 配置
   earful hook claude-code|codex    供 agent hook 调用（读取 stdin 或 argv 里的 JSON）
@@ -760,6 +762,23 @@ function parseSetupArgs(args: string[]): SetupOptions {
   return opts;
 }
 
+async function cmdSetup(args: string[]): Promise<void> {
+  const cliFlag = args.includes("--cli");
+  const noOpen = args.includes("--no-open");
+  const legacy = args.filter((a) => a !== "--cli" && a !== "--no-open");
+  if (cliFlag || legacy.length > 0) {
+    await runSetup(parseSetupArgs(legacy));
+    return;
+  }
+  const config = loadConfig();
+  await ensureDaemon(config);
+  const token = ensureToken();
+  const url = `http://127.0.0.1:${config.daemon.port}/setup?token=${encodeURIComponent(token)}`;
+  console.log(`Earful 设置页面：${url}`);
+  if (noOpen) console.log("（已跳过自动打开浏览器，请手动在浏览器打开上面的地址）");
+  else openInBrowser(url);
+}
+
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const cmd = argv[0];
@@ -816,7 +835,7 @@ async function main(): Promise<void> {
         process.exit(0);
         break;
       case "setup":
-        await runSetup(parseSetupArgs(argv.slice(1)));
+        await cmdSetup(argv.slice(1));
         break;
       case "uninstall-hooks":
         await runSetup({ uninstall: true, yes: true });

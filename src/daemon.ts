@@ -1,4 +1,6 @@
 import { existsSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { installClaudeAgent, installCodexAgent, uninstallClaudeAgent, uninstallCodexAgent } from "./agent-actions.ts";
+import { disableAutostart, enableAutostart } from "./autostart.ts";
 import {
   audioCacheDir,
   cacheDir,
@@ -11,9 +13,14 @@ import {
   lastUtterancePath,
   loadConfig,
   pidPath,
+  saveConfig,
   type EarfulConfig,
 } from "./core/config.ts";
 import { healthCheck } from "./client.ts";
+import { streamChat } from "./core/llm.ts";
+import { createAudioTtsProvider, resolveAudioProviderId, type AudioTtsProvider } from "./core/tts.ts";
+import { applySetupConfigPatch, getSetupStatus, type SetupConfigPatch, type SetupStatus } from "./setup-service.ts";
+import { startTray, stopTray } from "./tray/index.ts";
 import { readScriptCache, scriptCacheKey, writeScriptCache } from "./core/cache.ts";
 import { readClipboard } from "./core/clipboard.ts";
 import { errorMessage, logLine } from "./core/log.ts";
@@ -31,6 +38,7 @@ import type {
   Utterance,
 } from "./core/types.ts";
 import { HUD_HTML } from "./hud/assets.ts";
+import { SETUP_HTML } from "./hud/setup-assets.ts";
 import { ClipboardWatcher } from "./integrations/clipboard-watch.ts";
 import { createOrcaWatcher, type OrcaWatcher } from "./integrations/orca-watch.ts";
 import { NAME, VERSION } from "./version.ts";
@@ -136,6 +144,140 @@ export class EarfulDaemon {
   private syncWatchers(): void {
     this.syncOrcaWatcher();
     this.syncClipboardWatcher();
+  }
+
+  private refreshConfigFromDisk(): void {
+    try {
+      this.config = loadConfig();
+      this.configMtime = this.readConfigMtime();
+    } catch (err) {
+      logLine(`config refresh failed: ${errorMessage(err)}`);
+    }
+    this.syncWatchers();
+  }
+
+  private saveAndRefresh(config: EarfulConfig): void {
+    saveConfig(config);
+    this.refreshConfigFromDisk();
+  }
+
+  // ---------------------------------------------------------------- web setup
+
+  setupStatus(): SetupStatus {
+    this.reloadConfigIfChanged();
+    return getSetupStatus(this.config, { clipboardWatching: Boolean(this.clipboardWatcher) });
+  }
+
+  applySetupConfig(patch: SetupConfigPatch): { ok: boolean; errors: string[]; status: SetupStatus } {
+    this.reloadConfigIfChanged();
+    const res = applySetupConfigPatch(this.config, patch);
+    if (res.errors.length > 0) {
+      return {
+        ok: false,
+        errors: res.errors,
+        status: getSetupStatus(this.config, { clipboardWatching: Boolean(this.clipboardWatcher) }),
+      };
+    }
+    if (res.changed) {
+      try {
+        this.saveAndRefresh(res.config);
+      } catch (err) {
+        return { ok: false, errors: [`保存配置失败：${errorMessage(err)}`], status: this.setupStatus() };
+      }
+    }
+    return { ok: true, errors: [], status: this.setupStatus() };
+  }
+
+  setupSetAgent(agent: string, enabled: boolean): { ok: boolean; message: string; status: SetupStatus } {
+    let result: { ok: boolean; message: string };
+    if (agent === "claude-code") {
+      result = enabled ? installClaudeAgent() : uninstallClaudeAgent();
+    } else if (agent === "codex") {
+      result = enabled ? installCodexAgent() : uninstallCodexAgent();
+    } else if (agent === "orca") {
+      this.reloadConfigIfChanged();
+      const next = JSON.parse(JSON.stringify(this.config)) as EarfulConfig;
+      next.adapters.orca = enabled;
+      try {
+        this.saveAndRefresh(next);
+        result = { ok: true, message: enabled ? "已开启 Orca 自动监听" : "已关闭 Orca 自动监听" };
+      } catch (err) {
+        result = { ok: false, message: `保存配置失败：${errorMessage(err)}` };
+      }
+    } else {
+      result = { ok: false, message: `未知 agent：${agent}` };
+    }
+    return { ...result, status: this.setupStatus() };
+  }
+
+  async setupLlmTest(): Promise<{ ok: boolean; message: string }> {
+    this.reloadConfigIfChanged();
+    const llm = effectiveLlm(this.config);
+    if (!llm.enabled) return { ok: false, message: "还没有配置可用的大模型 Key" };
+    try {
+      let reply = "";
+      for await (const delta of streamChat(llm, [{ role: "user", content: "请只回复两个字母：OK" }], { maxTokens: 16, timeoutMs: 20_000 })) {
+        reply += delta;
+        if (reply.trim().length > 0) break;
+      }
+      if (!reply.trim()) return { ok: false, message: "模型没有返回内容" };
+      return { ok: true, message: `连接成功：${llm.provider} · ${llm.model}` };
+    } catch (err) {
+      return { ok: false, message: `连接失败：${errorMessage(err)}` };
+    }
+  }
+
+  async setupTtsPreview(): Promise<{ ok: true; audio: Buffer } | { ok: false; error: string }> {
+    this.reloadConfigIfChanged();
+    const providerId = resolveAudioProviderId(this.config.tts.provider);
+    if (!providerId) {
+      return { ok: false, error: "系统语音无法在浏览器中试听；保存后点「说一句试试」用本机语音播放" };
+    }
+    let provider: AudioTtsProvider | null = null;
+    try {
+      provider = createAudioTtsProvider(providerId, this.config.tts, audioCacheDir());
+      const sample = "你好，这是试听效果。接下来我会用老师讲课的方式，把 AI 的长回答讲给你听。";
+      const path = await provider.synthesizeToFile(sample, {
+        voice: this.config.tts.voice,
+        rate: this.config.tts.rate,
+        pitch: this.config.tts.pitch,
+      });
+      return { ok: true, audio: readFileSync(path) };
+    } catch (err) {
+      return { ok: false, error: `试听合成失败：${errorMessage(err)}` };
+    } finally {
+      try {
+        provider?.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  setupTestSpeak(text?: string): EnqueueResult {
+    const answer =
+      typeof text === "string" && text.trim()
+        ? text.trim()
+        : "配置成功。接下来在 Orca、Claude Code 或 Codex 里正常提问，回答结束后我会自动把回答讲给你听。";
+    return this.enqueue({ answer, question: "Earful 配置好了吗？", source: "setup", force: true });
+  }
+
+  setupSetAutostart(enabled: boolean): { ok: boolean; message: string; status: SetupStatus } {
+    const res = enabled ? enableAutostart() : disableAutostart();
+    return { ...res, status: this.setupStatus() };
+  }
+
+  async setupTray(action: string): Promise<{ ok: boolean; message: string; status: SetupStatus }> {
+    let res: { ok: boolean; message: string };
+    if (action === "stop") {
+      const stopped = stopTray();
+      res = { ok: true, message: stopped ? "已退出菜单栏/托盘助手" : "菜单栏/托盘助手没有在运行" };
+    } else if (action === "start") {
+      res = await startTray();
+    } else {
+      res = { ok: false, message: `未知操作：${action}` };
+    }
+    return { ...res, status: this.setupStatus() };
   }
 
   private syncClipboardWatcher(): void {
@@ -585,6 +727,11 @@ export class EarfulDaemon {
         headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
       });
     }
+    if (req.method === "GET" && (path === "/setup" || path === "/setup/")) {
+      return new Response(SETUP_HTML, {
+        headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
     if (path === "/favicon.ico") return new Response(null, { status: 204 });
     if (req.method === "GET" && path === "/health") {
       return jsonResponse({ ok: true, name: NAME, version: VERSION, pid: process.pid, uptimeMs: Date.now() - this.startedAt });
@@ -604,6 +751,74 @@ export class EarfulDaemon {
     if (req.method === "POST" && path === "/api/reload") {
       const reloaded = this.reloadConfigIfChanged();
       return jsonResponse({ ok: true, reloaded });
+    }
+    if (req.method === "GET" && path === "/api/setup/status") {
+      return jsonResponse({ ok: true, status: this.setupStatus() });
+    }
+    if (req.method === "POST" && path === "/api/setup/config") {
+      let body: SetupConfigPatch;
+      try {
+        body = (await req.json()) as SetupConfigPatch;
+      } catch {
+        return jsonResponse({ ok: false, error: "无效的 JSON" }, 400);
+      }
+      const res = this.applySetupConfig(body);
+      return jsonResponse({ ok: res.ok, errors: res.errors, error: res.errors[0], status: res.status }, res.ok ? 200 : 400);
+    }
+    if (req.method === "POST" && path === "/api/setup/agent") {
+      let body: { agent?: string; enabled?: boolean };
+      try {
+        body = (await req.json()) as { agent?: string; enabled?: boolean };
+      } catch {
+        return jsonResponse({ ok: false, error: "无效的 JSON" }, 400);
+      }
+      const res = this.setupSetAgent(String(body.agent ?? ""), Boolean(body.enabled));
+      return jsonResponse({ ok: res.ok, message: res.message, error: res.ok ? undefined : res.message, status: res.status });
+    }
+    if (req.method === "POST" && path === "/api/setup/llm-test") {
+      const res = await this.setupLlmTest();
+      return jsonResponse({ ok: res.ok, message: res.message, error: res.ok ? undefined : res.message });
+    }
+    if (req.method === "POST" && path === "/api/setup/tts-preview") {
+      const res = await this.setupTtsPreview();
+      if (!res.ok) return jsonResponse({ ok: false, error: res.error }, 400);
+      return new Response(new Uint8Array(res.audio), {
+        headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" },
+      });
+    }
+    if (req.method === "POST" && path === "/api/setup/test") {
+      let body: { text?: string } = {};
+      try {
+        body = (await req.json()) as { text?: string };
+      } catch {
+        // empty body is fine
+      }
+      try {
+        const result = this.setupTestSpeak(body.text);
+        return jsonResponse({ ok: true, sessionId: result.sessionId, message: "已开始讲解" });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: errorMessage(err) }, 400);
+      }
+    }
+    if (req.method === "POST" && path === "/api/setup/autostart") {
+      let body: { enabled?: boolean };
+      try {
+        body = (await req.json()) as { enabled?: boolean };
+      } catch {
+        return jsonResponse({ ok: false, error: "无效的 JSON" }, 400);
+      }
+      const res = this.setupSetAutostart(Boolean(body.enabled));
+      return jsonResponse({ ok: res.ok, message: res.message, error: res.ok ? undefined : res.message, status: res.status });
+    }
+    if (req.method === "POST" && path === "/api/setup/tray") {
+      let body: { action?: string };
+      try {
+        body = (await req.json()) as { action?: string };
+      } catch {
+        return jsonResponse({ ok: false, error: "无效的 JSON" }, 400);
+      }
+      const res = await this.setupTray(String(body.action ?? "start"));
+      return jsonResponse({ ok: res.ok, message: res.message, error: res.ok ? undefined : res.message, status: res.status });
     }
     if (req.method === "POST" && path === "/api/utterance") {
       let body: { utterance?: Utterance } & Partial<Utterance>;

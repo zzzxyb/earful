@@ -54,7 +54,13 @@ case ":$PATH:" in
   *) echo "Note: $INSTALL_DIR is not in your PATH. Add it with: export PATH=\"$INSTALL_DIR:\$PATH\"" ;;
 esac
 
-if [ -t 0 ] && [ -t 1 ] && [ "${EARFUL_NO_SETUP:-}" != "1" ]; then
-  echo
-  echo "Next step: run 'earful setup' to configure your LLM key, voice, and agent hooks."
+if [ "${EARFUL_NO_SETUP:-}" != "1" ] && [ -t 1 ]; then
+  if [ "$platform" = "darwin" ] || [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    echo
+    echo "Opening the Earful setup page in your browser..."
+    "$INSTALL_DIR/earful" setup || echo "Run '$INSTALL_DIR/earful setup' to open the setup page."
+  else
+    echo
+    echo "Next step: run 'earful setup' to open the setup page."
+  fi
 fi

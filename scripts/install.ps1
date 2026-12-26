@@ -33,4 +33,9 @@ if (-not ($UserPath -split ';' | Where-Object { $_ -eq $InstallDir })) {
 }
 
 Write-Host "Installed to $Target"
-Write-Host "Next step: open a new terminal and run 'earful setup'."
+if (-not $env:EARFUL_NO_SETUP) {
+  Write-Host "Opening the Earful setup page in your browser..."
+  try { & $Target setup } catch { Write-Host "Run 'earful setup' to open the setup page." }
+} else {
+  Write-Host "Next step: run 'earful setup' to open the setup page."
+}

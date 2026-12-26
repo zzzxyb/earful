@@ -68,10 +68,12 @@ curl -fsSL https://raw.githubusercontent.com/zzzxyb/earful/main/scripts/install.
 irm https://raw.githubusercontent.com/zzzxyb/earful/main/scripts/install.ps1 | iex
 ```
 
+**一条命令部署**：安装脚本在有图形界面的环境下装好后会自动运行 `earful setup`，直接在浏览器打开**网页设置向导** —— 之后接入哪些 agent、填模型 Key、选语音、开自启全在页面上点按钮完成，不需要理解任何命令或配置文件。想跳过自动打开可设置 `EARFUL_NO_SETUP=1`；已经装好后随时运行 `earful setup` 都能再次打开这个页面。
+
 ## 快速开始
 
 ```bash
-earful setup      # 交互式：配置大模型 Key / 语音，并自动接入检测到的 Claude Code、Codex、Orca
+earful setup      # 打开网页设置向导（推荐）：点几下完成全部配置
 earful doctor     # 检查环境、音频后端、hook、托盘与剪贴板监听状态
 
 # 立刻试一下
@@ -83,6 +85,18 @@ earful hud        # 打开同步字幕 + 控制面板（localhost；也可以直
 earful tray       # 菜单栏（macOS）/ 托盘（Windows）常驻 + 全局热键 + 剪贴板监听
 earful autostart on   # 登录后自动启动（重启电脑也不会再静默失效）
 ```
+
+### 网页设置向导
+
+`earful setup` 会在本机 `http://127.0.0.1:47821/setup` 打开一个设置页面（HUD 右上角「⚙ 设置」也能进入），所有配置都在页面上用按钮完成、即时生效，不需要碰命令行或配置文件：
+
+1. **接入你的 Agent**：Claude Code、Codex、Orca 各自显示「已接入 / 未接入」状态，点「接入 / 断开」即可；Claude Code / Codex 会自动写 hook 并保留备份（`.earful.bak`），随时可一键还原。
+2. **大模型**：点 DeepSeek / OpenAI / 通义千问 / Ollama 预设自动填好 Base URL 和模型，粘贴自己的 API Key 后「保存」；支持「测试连接」「清除 Key」，页面上只显示脱敏后的 `sk-••••xxxx`。
+3. **语音**：选引擎（Edge / 系统 / OpenAI TTS / Azure）、挑音色、调语速和音调；点「🔈 试听当前音色」直接在浏览器里播放试听；OpenAI / Azure 的 Key、Base URL、模型、区域都在页面上填。
+4. **启动与便利功能**：登录自启、菜单栏/托盘助手、自动讲解复制的回答，各一个开关按钮。
+5. **试一下**：点「🔊 说一句试试」用当前全部配置讲一句话，确认大模型和语音都正常；然后打开字幕面板或直接回去正常用。
+
+`earful setup --cli` 保留旧版终端交互式配置，`earful setup --yes` / `--agents ...` 用于脚本自动化，`earful setup --no-open` 只打印设置页地址不打开浏览器。
 
 `setup` 做完之后你什么都不用管：在 Claude Code / Codex / Orca 里正常提问，回答完几秒内耳机里就会开讲；其他桌面应用复制回答后按 ⌥⇧S（macOS）/ Ctrl+Alt+S（Windows）或在托盘菜单点「讲解剪贴板」。
 
@@ -349,7 +363,9 @@ src/
   cli.ts                 命令行入口（speak / hook / setup / config / doctor / ...）
   daemon.ts              本地守护进程：HTTP + SSE + 会话编排 + 缓存/历史/去重
   client.ts              CLI → daemon 的客户端（自动拉起 daemon、hook 命令生成）
-  setup.ts               交互式配置 + 安装/卸载 hooks
+  setup.ts               终端交互式配置（earful setup --cli）+ 脚本自动化入口
+  setup-service.ts       网页设置向导的状态汇总与配置校验
+  agent-actions.ts      Claude Code / Codex / Orca 的一键接入与断开
   autostart.ts           登录自启（LaunchAgent / 注册表 Run / systemd 用户服务 / XDG autostart）
   core/
     pipeline.ts          SessionRunner：LLM → 分句 → TTS → 播放 的流式管线与控制
@@ -378,7 +394,8 @@ src/
     earful-tray.ps1      Windows 托盘助手（WinForms NotifyIcon + RegisterHotKey）
   voices.ts              精选音色预设、音色参数解析与试听
   hud/assets.ts          内联 HUD 页面（无构建步骤、无外部资源）
-tests/                   101 个测试（bun test；Linux 专属用例在 macOS 上跳过）
+  hud/setup-assets.ts    内联网页设置向导页面（/setup，无构建步骤）
+tests/                   102 个测试（bun test；Linux 专属用例在 macOS 上跳过）
 scripts/                 交叉编译与安装脚本
 docs/demo.gif            HUD 演示（由真实截图生成）
 docs/adapters.md         适配器开发指南与本地 API 参考
@@ -388,7 +405,7 @@ docs/adapters.md         适配器开发指南与本地 API 参考
 
 ```bash
 bun install
-bun test                 # 101 个测试：解析器、分句、管线控制、HTTP API、hook 安装/恢复、剪贴板监听、配置热加载、音色预设、TTS provider、开机自启...
+bun test                 # 102 个测试：解析器、分句、管线控制、HTTP API、hook 安装/恢复、剪贴板监听、配置热加载、音色预设、TTS provider、开机自启、网页设置 API...
 bunx tsc --noEmit        # 类型检查
 bun run build            # 构建当前平台二进制
 bun run build:all        # 交叉编译所有平台
@@ -453,8 +470,9 @@ bun src/cli.ts doctor    # 用源码直接运行
 - **v0.1**：守护进程 + CLI 核心流式管线；Claude Code / Codex / Orca 接入；Edge TTS / 系统语音；剪贴板 / 管道 / 文件；同步字幕 HUD；缓存与去重；跨平台单文件二进制
 - **v0.2**：菜单栏 / 托盘常驻 + 全局热键 + 剪贴板监听（复制即讲）；HUD 粘贴框；配置热加载；Windows SAPI 中文编码修复；三平台 CI 矩阵 + Release 自动构建
 - **v0.3**：精选音色预设 + `earful voices` 试听 / 切换；Edge TTS 升级 96kbps 高清音频；新增 `tts.pitch` 与更从容的默认语速（-5%）；`earful setup` 支持选音色与语速
-- **v0.4（当前）**：登录自启 `earful autostart on|off|status`（macOS LaunchAgent / Windows 注册表 / Linux systemd 用户服务）；TTS provider 插件化（Edge / 系统 / OpenAI 兼容 TTS / Azure 官方语音，按 provider 配置 Key/模型/区域）
-- **v0.5**：按语言自动选音色；本地 TTS（CosyVoice 等）与更多云端 provider（ElevenLabs、火山等）；更多 agent 适配器（Cursor、Gemini CLI 等）；精确续播（mpv IPC）；交互追问（「再讲简单点」）、语音指令、远程 / SSH 会话回传本机播放
+- **v0.4**：登录自启 `earful autostart on|off|status`（macOS LaunchAgent / Windows 注册表 / Linux systemd 用户服务）；TTS provider 插件化（Edge / 系统 / OpenAI 兼容 TTS / Azure 官方语音，按 provider 配置 Key/模型/区域）
+- **v0.5（当前）**：网页设置向导 `/setup`（一键接入 agent、填模型 Key、选语音并试听、开关自启/托盘/剪贴板监听、说一句试试）；一条命令安装后自动打开设置页
+- **v0.6**：按语言自动选音色；本地 TTS（CosyVoice 等）与更多云端 provider（ElevenLabs、火山等）；更多 agent 适配器（Cursor、Gemini CLI 等）；精确续播（mpv IPC）；交互追问（「再讲简单点」）、语音指令、远程 / SSH 会话回传本机播放
 
 ## 参与贡献
 

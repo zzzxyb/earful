@@ -1,2 +1,2 @@
 export const NAME = "earful";
-export const VERSION = "0.4.0";
+export const VERSION = "0.5.0";
