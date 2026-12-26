@@ -1,0 +1,44 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Typecheck
+        run: bunx tsc --noEmit
+      - name: Test
+        run: bun test
+      - name: Build single-file binaries for all platforms
+        run: |
+          mkdir -p dist
+          bun build --compile --minify --target=bun-darwin-arm64 ./src/cli.ts --outfile dist/earful-darwin-arm64
+          bun build --compile --minify --target=bun-darwin-x64 ./src/cli.ts --outfile dist/earful-darwin-x64
+          bun build --compile --minify --target=bun-linux-x64 ./src/cli.ts --outfile dist/earful-linux-x64
+          bun build --compile --minify --target=bun-linux-arm64 ./src/cli.ts --outfile dist/earful-linux-arm64
+          bun build --compile --minify --target=bun-windows-x64 ./src/cli.ts --outfile dist/earful-windows-x64.exe
+          ls -lh dist
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/earful-darwin-arm64
+            dist/earful-darwin-x64
+            dist/earful-linux-x64
+            dist/earful-linux-arm64
+            dist/earful-windows-x64.exe

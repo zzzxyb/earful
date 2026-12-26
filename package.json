@@ -1,0 +1,44 @@
+{
+  "name": "earful",
+  "version": "0.2.0",
+  "description": "Turn any AI agent's long answer into a spoken, teacher-style explanation.",
+  "type": "module",
+  "license": "MIT",
+  "homepage": "https://github.com/zzzxyb/earful#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zzzxyb/earful.git"
+  },
+  "bugs": {
+    "url": "https://github.com/zzzxyb/earful/issues"
+  },
+  "keywords": [
+    "tts",
+    "voice",
+    "ai",
+    "agent",
+    "claude-code",
+    "codex",
+    "orca",
+    "teacher",
+    "productivity"
+  ],
+  "bin": {
+    "earful": "./src/cli.ts"
+  },
+  "scripts": {
+    "start": "bun run src/cli.ts",
+    "daemon": "bun run src/cli.ts daemon",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "build": "bun build --compile ./src/cli.ts --outfile dist/earful",
+    "build:all": "bash scripts/build.sh"
+  },
+  "dependencies": {
+    "msedge-tts": "^2.1.1"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.0"
+  }
+}
