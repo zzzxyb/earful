@@ -150,7 +150,7 @@ export const HUD_HTML = `<!doctype html>
     <div class="status-row">
       <span class="conn" id="conn">连接中…</span>
       <span class="pill" id="statusPill" data-status="idle"><span class="dot"></span><span id="statusText">空闲</span></span>
-      <a class="settings-link" id="settingsLink" href="/setup">⚙ 设置</a>
+      <a class="settings-link" id="settingsLink" href="/setup">设置</a>
     </div>
   </header>
 

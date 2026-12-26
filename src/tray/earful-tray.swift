@@ -74,6 +74,7 @@ final class EarfulTray: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addMenuItem("再听一遍", #selector(replay))
         menu.addItem(.separator())
         addMenuItem("打开字幕面板", #selector(openHud))
+        addMenuItem("打开设置…", #selector(openSetup))
         watchItem = addMenuItem("自动讲解复制的回答", #selector(toggleWatch))
         watchItem.state = readWatchEnabled() ? .on : .off
         menu.addItem(.separator())
@@ -117,6 +118,10 @@ final class EarfulTray: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openHud() {
         runEarful(["hud"])
+    }
+
+    @objc private func openSetup() {
+        runEarful(["setup"])
     }
 
     @objc private func toggleWatch() {

@@ -613,6 +613,7 @@ async function cmdDoctor(config: EarfulConfig): Promise<void> {
   console.log(`${NAME} ${VERSION}`);
   console.log(`状态目录：${earfulHome()}`);
   console.log(`配置文件：${configPath()}`);
+  console.log(`设置向导：运行 earful setup 打开网页设置（或点菜单栏图标 → 打开设置…）`);
 
   const health = await healthCheck(config.daemon.port);
   console.log(

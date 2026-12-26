@@ -102,6 +102,7 @@ function New-MenuItem([string]$Title, [scriptblock]$OnClick) {
 [void](New-MenuItem "再听一遍" { Invoke-Earful @("replay") })
 [void]$script:TrayMenu.Items.Add((New-Object System.Windows.Forms.ToolStripSeparator))
 [void](New-MenuItem "打开字幕面板" { Invoke-Earful @("hud") })
+[void](New-MenuItem "打开设置…" { Invoke-Earful @("setup") })
 $script:WatchItem = New-MenuItem "自动讲解复制的回答" {
     $cfg = Get-ClipboardConfig
     $newValue = if ($cfg.watch) { "false" } else { "true" }
