@@ -193,6 +193,9 @@ export const HUD_HTML = `<!doctype html>
     idle: '空闲', starting: '准备中', summarizing: '生成讲解稿', speaking: '正在讲解',
     paused: '已暂停', done: '讲完了', error: '出错了', cancelled: '已停止'
   };
+  var TTS_LABEL = {
+    edge: 'Edge 神经网络语音', openai: 'OpenAI TTS', azure: 'Azure 语音', system: '系统语音'
+  };
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -229,7 +232,7 @@ export const HUD_HTML = `<!doctype html>
     src.textContent = current.source || 'cli';
     if (current.tts) {
       tts.style.display = '';
-      tts.textContent = current.tts === 'edge' ? 'Edge 神经网络语音' : '系统语音';
+      tts.textContent = TTS_LABEL[current.tts] || current.tts;
     } else {
       tts.style.display = 'none';
     }

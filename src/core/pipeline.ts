@@ -7,13 +7,14 @@ import type { PlaybackHandle, Speaker } from "./player.ts";
 import { buildMessages } from "./prompt.ts";
 import { AsyncQueue } from "./queue.ts";
 import { extractiveScript, stripAnsi } from "./text.ts";
-import type { EdgeTtsEngine } from "./tts.ts";
-import type { ChunkState, EarfulEvent, SessionSnapshot, SessionStatus, Utterance } from "./types.ts";
+import type { AudioTtsProvider } from "./tts.ts";
+import type { ChunkState, EarfulEvent, SessionSnapshot, SessionStatus, TtsKind, Utterance } from "./types.ts";
 
 export interface SessionDeps {
   config: EarfulConfig;
   llm: EffectiveLlm;
-  edge: EdgeTtsEngine;
+  /** Active audio TTS backend; null means speak directly with the OS voice. */
+  audioProvider: AudioTtsProvider | null;
   speaker: Speaker;
   emit: (event: EarfulEvent) => void;
   onFinished?: (runner: SessionRunner, status: "done" | "error" | "cancelled") => void;
@@ -29,7 +30,7 @@ interface PlayItem {
   text: string;
   audioPath?: string;
   direct?: boolean;
-  tts: "edge" | "system";
+  tts: TtsKind;
 }
 
 export type FinishStatus = "done" | "error" | "cancelled";
@@ -65,8 +66,10 @@ export class SessionRunner {
   ) {
     const provider = deps.config.tts.provider;
     const speakerInfo = deps.speaker.info();
-    this.useDirect = provider === "system" || !speakerInfo.audioBackend;
-    const initialTts: SessionSnapshot["tts"] = this.useDirect ? "system" : "edge";
+    const audioProvider = deps.audioProvider;
+    this.useDirect = provider === "system" || !speakerInfo.audioBackend || !audioProvider;
+    const initialTts: SessionSnapshot["tts"] =
+      this.useDirect || !audioProvider ? "system" : (audioProvider.id as TtsKind);
     this.snapshot = {
       id: randomUUID(),
       source: utterance.source || "cli",
@@ -267,24 +270,24 @@ export class SessionRunner {
   }
 
   private async ttsWorker(): Promise<void> {
-    const { config, edge } = this.deps;
+    const { config, audioProvider } = this.deps;
     for await (const item of this.ttsQueue) {
       if (this.abort.signal.aborted) break;
       let playItem: PlayItem;
-      if (this.useDirect) {
+      if (this.useDirect || !audioProvider) {
         playItem = { seq: item.seq, text: item.text, direct: true, tts: "system" };
       } else {
         try {
-          const path = await edge.synthesizeToFile(item.text, {
+          const path = await audioProvider.synthesizeToFile(item.text, {
             voice: config.tts.voice,
             rate: config.tts.rate,
             pitch: config.tts.pitch,
             signal: this.abort.signal,
           });
-          playItem = { seq: item.seq, text: item.text, audioPath: path, tts: "edge" };
+          playItem = { seq: item.seq, text: item.text, audioPath: path, tts: audioProvider.id as TtsKind };
         } catch (err) {
           if (this.abort.signal.aborted) break;
-          logLine(`Edge TTS failed: ${errorMessage(err)}`);
+          logLine(`${audioProvider.label} failed: ${errorMessage(err)}`);
           this.useDirect = true;
           this.snapshot.tts = "system";
           if (!this.fallbackWarned) {
@@ -292,7 +295,7 @@ export class SessionRunner {
             this.deps.emit({
               type: "warning",
               sessionId: this.snapshot.id,
-              message: `在线语音合成不可用，已改用系统语音：${errorMessage(err)}`,
+              message: `${audioProvider.label}不可用，已改用系统语音：${errorMessage(err)}`,
             });
           }
           playItem = { seq: item.seq, text: item.text, direct: true, tts: "system" };

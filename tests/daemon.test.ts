@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configPath, loadConfig } from "../src/core/config.ts";
 import type { PlaybackHandle, Speaker } from "../src/core/player.ts";
-import type { EdgeTtsEngine } from "../src/core/tts.ts";
+import type { AudioTtsProvider, TtsResolver } from "../src/core/tts.ts";
 import { EarfulDaemon } from "../src/daemon.ts";
 
 function fakeSpeaker(): Speaker {
@@ -21,12 +21,21 @@ function fakeSpeaker(): Speaker {
 
 let edgeCalls = 0;
 const fakeEdge = {
+  id: "edge",
+  label: "Fake Edge",
   async synthesizeToFile(_text: string) {
     edgeCalls++;
     return "/fake/audio.mp3";
   },
   close() {},
-} as unknown as EdgeTtsEngine;
+} as unknown as AudioTtsProvider;
+
+const fakeTtsService = {
+  resolve(tts: { provider: string }) {
+    return tts.provider === "system" ? null : fakeEdge;
+  },
+  close() {},
+} as unknown as TtsResolver;
 
 let home: string;
 let savedHome: string | undefined;
@@ -64,7 +73,7 @@ describe("EarfulDaemon HTTP API", () => {
     config.daemon.port = port;
     config.playback.dedupeWindowSec = 90;
     const token = "test-token";
-    const daemon = new EarfulDaemon({ config, token, noWatchers: true, speaker: fakeSpeaker(), edge: fakeEdge });
+    const daemon = new EarfulDaemon({ config, token, noWatchers: true, speaker: fakeSpeaker(), ttsService: fakeTtsService });
     await daemon.start(port);
     const base = `http://127.0.0.1:${port}`;
     try {
@@ -153,7 +162,7 @@ describe("EarfulDaemon HTTP API", () => {
     const config = loadConfig();
     config.daemon.port = port;
     const token = "test-token";
-    const daemon = new EarfulDaemon({ config, token, noWatchers: true, speaker: fakeSpeaker(), edge: fakeEdge });
+    const daemon = new EarfulDaemon({ config, token, noWatchers: true, speaker: fakeSpeaker(), ttsService: fakeTtsService });
     await daemon.start(port);
     const base = `http://127.0.0.1:${port}`;
     const headers = { "Content-Type": "application/json", "x-earful-token": token };

@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-export type TtsProvider = "auto" | "edge" | "system";
+export type TtsProvider = "auto" | "edge" | "system" | "openai" | "azure";
+export const TTS_PROVIDERS: readonly TtsProvider[] = ["auto", "edge", "system", "openai", "azure"];
 
 export interface EarfulConfig {
   llm: {
@@ -17,6 +18,10 @@ export interface EarfulConfig {
     voice: string;
     rate: string;
     pitch: string;
+    apiKey: string;
+    baseUrl: string;
+    model: string;
+    region: string;
   };
   script: {
     durationSec: number;
@@ -61,6 +66,10 @@ export function defaultConfig(): EarfulConfig {
       voice: "zh-CN-XiaoxiaoNeural",
       rate: "-5%",
       pitch: "+0Hz",
+      apiKey: "",
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-4o-mini-tts",
+      region: "",
     },
     script: {
       durationSec: 60,
@@ -167,12 +176,16 @@ export function mergeConfig(raw: unknown): EarfulConfig {
   if (typeof llm.model === "string" && llm.model.trim()) base.llm.model = llm.model.trim();
   if (typeof llm.enabled === "boolean") base.llm.enabled = llm.enabled;
 
-  if (tts.provider === "auto" || tts.provider === "edge" || tts.provider === "system") {
-    base.tts.provider = tts.provider;
+  if (typeof tts.provider === "string" && (TTS_PROVIDERS as readonly string[]).includes(tts.provider)) {
+    base.tts.provider = tts.provider as TtsProvider;
   }
   if (typeof tts.voice === "string" && tts.voice.trim()) base.tts.voice = tts.voice.trim();
   if (typeof tts.rate === "string" && /^[+-]\d+%$/.test(tts.rate.trim())) base.tts.rate = tts.rate.trim();
   if (typeof tts.pitch === "string" && /^[+-]\d+(Hz|st|%)$/.test(tts.pitch.trim())) base.tts.pitch = tts.pitch.trim();
+  if (typeof tts.apiKey === "string") base.tts.apiKey = tts.apiKey.trim();
+  if (typeof tts.baseUrl === "string" && tts.baseUrl.trim()) base.tts.baseUrl = tts.baseUrl.trim();
+  if (typeof tts.model === "string" && tts.model.trim()) base.tts.model = tts.model.trim();
+  if (typeof tts.region === "string") base.tts.region = tts.region.trim();
 
   if (typeof script.durationSec === "number") {
     base.script.durationSec = clampInt(script.durationSec, 15, 300, 60);
@@ -213,7 +226,7 @@ export function mergeConfig(raw: unknown): EarfulConfig {
     base.daemon.port = clampInt(Number(envPort), 1024, 65535, base.daemon.port);
   }
   const envTts = process.env.EARFUL_TTS_PROVIDER;
-  if (envTts === "auto" || envTts === "edge" || envTts === "system") base.tts.provider = envTts;
+  if (envTts && (TTS_PROVIDERS as readonly string[]).includes(envTts)) base.tts.provider = envTts as TtsProvider;
   const envVoice = process.env.EARFUL_TTS_VOICE;
   if (envVoice) base.tts.voice = envVoice;
   const envModel = process.env.EARFUL_LLM_MODEL;

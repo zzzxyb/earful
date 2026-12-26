@@ -1,6 +1,6 @@
 {
   "name": "earful",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Turn any AI agent's long answer into a spoken, teacher-style explanation.",
   "type": "module",
   "license": "MIT",

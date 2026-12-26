@@ -21,7 +21,7 @@ import { SessionRunner } from "./core/pipeline.ts";
 import { SystemSpeaker, type Speaker } from "./core/player.ts";
 import { PROMPT_VERSION } from "./core/prompt.ts";
 import { answerHash, normalizeForHash } from "./core/text.ts";
-import { EdgeTtsEngine, pruneAudioCache } from "./core/tts.ts";
+import { pruneAudioCache, TtsService, type TtsResolver } from "./core/tts.ts";
 import type {
   ControlAction,
   EarfulEvent,
@@ -45,9 +45,9 @@ export interface DaemonOptions {
   config?: EarfulConfig;
   token?: string;
   noWatchers?: boolean;
-  /** Test seams: override the speaker / TTS engine. */
+  /** Test seams: override the speaker / TTS service. */
   speaker?: Speaker;
-  edge?: EdgeTtsEngine;
+  ttsService?: TtsResolver;
 }
 
 export interface DaemonStatusPayload {
@@ -77,7 +77,7 @@ export class EarfulDaemon {
   private config: EarfulConfig;
   private configMtime = -1;
   private readonly token: string;
-  private readonly edge: EdgeTtsEngine;
+  private readonly tts: TtsResolver;
   private readonly speaker: Speaker;
   private server: { stop(closeActiveConnections?: boolean): void } | null = null;
   private current: SessionRunner | null = null;
@@ -97,7 +97,7 @@ export class EarfulDaemon {
     this.config = opts.config ?? loadConfig();
     this.configMtime = this.readConfigMtime();
     this.token = opts.token ?? ensureToken();
-    this.edge = opts.edge ?? new EdgeTtsEngine(audioCacheDir());
+    this.tts = opts.ttsService ?? new TtsService(audioCacheDir());
     this.speaker = opts.speaker ?? new SystemSpeaker();
     this.noWatchers = Boolean(opts.noWatchers);
     this.loadHistory();
@@ -293,7 +293,7 @@ export class EarfulDaemon {
       // ignore
     }
     this.server = null;
-    this.edge.close();
+    this.tts.close();
     for (const controller of this.sseClients) {
       try {
         controller.close();
@@ -427,12 +427,13 @@ export class EarfulDaemon {
       }
     }
 
+    const audioProvider = this.tts.resolve(this.config.tts);
     const runner = new SessionRunner(
       clean,
       {
         config: this.config,
         llm,
-        edge: this.edge,
+        audioProvider,
         speaker: this.speaker,
         emit: (event) => this.emit(event),
         onFinished: (r, status) => this.handleFinished(r, status, { hash, cacheKey, model: llm.enabled ? llm.model : "fallback" }),

@@ -79,6 +79,20 @@ describe("mergeConfig", () => {
     expect(cfg.tts.voice).toBe("zh-CN-YunxiNeural");
   });
 
+  test("accepts pluggable TTS providers and their settings", () => {
+    const openai = mergeConfig({
+      tts: { provider: "openai", apiKey: "  k  ", baseUrl: "https://tts.example/v1", model: "tts-1-hd", region: " eastasia " },
+    });
+    expect(openai.tts.provider).toBe("openai");
+    expect(openai.tts.apiKey).toBe("k");
+    expect(openai.tts.baseUrl).toBe("https://tts.example/v1");
+    expect(openai.tts.model).toBe("tts-1-hd");
+    expect(openai.tts.region).toBe("eastasia");
+    expect(mergeConfig({ tts: { provider: "azure" } }).tts.provider).toBe("azure");
+    expect(mergeConfig({ tts: { provider: "azure" } }).tts.model).toBe("gpt-4o-mini-tts");
+    expect(mergeConfig({ tts: { provider: "nope" } }).tts.provider).toBe("auto");
+  });
+
   test("applies environment overrides", () => {
     process.env.EARFUL_PORT = "49123";
     process.env.EARFUL_TTS_PROVIDER = "system";

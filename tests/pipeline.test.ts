@@ -3,7 +3,7 @@ import { basename } from "node:path";
 import { defaultConfig } from "../src/core/config.ts";
 import { SessionRunner, type SessionDeps } from "../src/core/pipeline.ts";
 import type { PlaybackHandle, PlaybackResult, Speaker } from "../src/core/player.ts";
-import type { EdgeTtsEngine } from "../src/core/tts.ts";
+import type { AudioTtsProvider } from "../src/core/tts.ts";
 import type { EarfulEvent, Utterance } from "../src/core/types.ts";
 
 type PlayMode = "auto" | "manual";
@@ -61,9 +61,11 @@ function makeHandle(mode: PlayMode, delayMs: number, onKill: () => void): Playba
   };
 }
 
-function createFakeEdge(fail = false): EdgeTtsEngine & { synthCalls: string[] } {
+function createFakeEdge(fail = false): AudioTtsProvider & { synthCalls: string[] } {
   const synthCalls: string[] = [];
   return {
+    id: "edge",
+    label: "Fake Edge",
     synthCalls,
     async synthesizeToFile(text: string) {
       synthCalls.push(text);
@@ -71,7 +73,7 @@ function createFakeEdge(fail = false): EdgeTtsEngine & { synthCalls: string[] } 
       return `/fake/audio-${synthCalls.length}.mp3`;
     },
     close() {},
-  } as unknown as EdgeTtsEngine & { synthCalls: string[] };
+  } as unknown as AudioTtsProvider & { synthCalls: string[] };
 }
 
 function makeDeps(overrides: Partial<SessionDeps> = {}): {
@@ -84,7 +86,7 @@ function makeDeps(overrides: Partial<SessionDeps> = {}): {
   const base: SessionDeps = {
     config: defaultConfig(),
     llm: { enabled: false, baseUrl: "", apiKey: "", model: "", provider: "none" },
-    edge: createFakeEdge(),
+    audioProvider: createFakeEdge(),
     speaker: createFakeSpeaker(),
     emit: (e) => events.push(e),
     onFinished: (_runner, status) => finished.push({ status }),
@@ -111,7 +113,7 @@ describe("SessionRunner (fallback, no LLM)", () => {
   test("speaks every chunk through the TTS and playback pipeline", async () => {
     const speaker = createFakeSpeaker();
     const edge = createFakeEdge();
-    const { deps, events, finished } = makeDeps({ speaker, edge });
+    const { deps, events, finished } = makeDeps({ speaker, audioProvider: edge });
     const runner = new SessionRunner(utterance, deps);
     runner.start();
     await runner.wait();
@@ -149,7 +151,7 @@ describe("SessionRunner (fallback, no LLM)", () => {
   test("falls back to system TTS when Edge synthesis fails", async () => {
     const speaker = createFakeSpeaker();
     const edge = createFakeEdge(true);
-    const { deps, events } = makeDeps({ speaker, edge });
+    const { deps, events } = makeDeps({ speaker, audioProvider: edge });
     const runner = new SessionRunner(utterance, deps);
     runner.start();
     await runner.wait();

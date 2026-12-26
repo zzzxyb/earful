@@ -19,6 +19,8 @@ Earful is a local-first open-source tool. When Claude Code, Codex, Orca — or a
 - **Controls & HUD**: pause / resume / skip / stop / replay from CLI or the localhost HUD, synced sentence highlighting, and a paste box to dictate any text right from the HUD.
 - **Any desktop app**: `earful tray` gives you a menu bar (macOS) / system tray (Windows) icon, a global hotkey (⌥⇧S on macOS, Ctrl+Alt+S on Windows) to explain whatever is on your clipboard, and an optional "explain on copy" clipboard watcher (`clipboard.watch`).
 - **Voices you can pick**: `earful voices` lists 14 curated Edge neural voices (Xiaoxiao, Yunxi, Yunyang, ...), `earful voices try <n>` / `try-all` previews them, and `earful voices use <n>` switches instantly. Edge audio is synthesized at 24kHz 96kbps MP3 with a calmer `-5%` rate and optional `tts.pitch`.
+- **Pluggable TTS**: `tts.provider` supports `auto` / `edge` / `system` / `openai` (any OpenAI-compatible `/audio/speech` API: `tts-1`, `tts-1-hd`, `gpt-4o-mini-tts`) / `azure` (Azure AI Speech, `tts.region`). Any online provider failure falls back to the OS voice.
+- **Auto-start on login**: `earful autostart on|off|status` (macOS LaunchAgent, Windows Run registry key, Linux systemd user service).
 - **Live config**: `earful config set` and `earful setup` notify the running daemon, which also reloads `config.json` automatically.
 - **macOS, Windows and Linux**: TypeScript + Bun, compiled to a single binary.
 
@@ -50,6 +52,7 @@ earful "这是一段测试回答。它会被讲成老师风格的口语讲解。
 earful            # no args: speak whatever is in the clipboard
 earful hud        # subtitle & control panel, with a paste box
 earful tray       # menu bar / system tray + global hotkey + clipboard watcher
+earful autostart on  # start automatically at login
 earful voices     # list / preview / switch voices (try-all, use <n>)
 earful status | pause | resume | toggle-pause | skip | stop | replay | last
 ```
@@ -57,6 +60,25 @@ earful status | pause | resume | toggle-pause | skip | stop | replay | last
 Configuration lives in `~/.earful/config.json` (0600) and is hot-reloaded by the daemon. Use `earful config show` / `earful config set <key> <value>`. Any OpenAI-compatible LLM works (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `DASHSCOPE_API_KEY` are auto-detected, or use Ollama). TTS defaults to Edge neural voices (`zh-CN-XiaoxiaoNeural`) with automatic fallback to the OS voice. Set `clipboard.watch true` for "explain on copy" (needs `earful tray` on Windows; the daemon polls on macOS/Linux).
 
 See [README.md](./README.md) (Chinese) for full documentation, architecture and troubleshooting, and [docs/adapters.md](./docs/adapters.md) for the adapter & local API reference.
+
+### Choosing a TTS engine
+
+```bash
+# Default: free Edge neural voices
+earful config set tts.provider auto
+
+# OpenAI-compatible /audio/speech (tts-1, tts-1-hd, gpt-4o-mini-tts)
+earful config set tts.provider openai
+earful config set tts.apiKey sk-...
+earful config set tts.model gpt-4o-mini-tts
+earful config set tts.voice coral
+
+# Azure AI Speech
+earful config set tts.provider azure
+earful config set tts.apiKey <azure-key>
+earful config set tts.region eastasia
+earful config set tts.voice zh-CN-YunxiNeural
+```
 
 ## Development
 

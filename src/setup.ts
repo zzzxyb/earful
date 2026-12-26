@@ -10,6 +10,7 @@ import {
   loadConfig,
   maskSecret,
   saveConfig,
+  TTS_PROVIDERS,
   type EarfulConfig,
   type TtsProvider,
 } from "./core/config.ts";
@@ -141,28 +142,50 @@ async function promptConfig(config: EarfulConfig): Promise<void> {
     if (modelInput) config.llm.model = modelInput;
 
     console.log("\n② 语音合成");
-    console.log("  auto   = Edge 神经网络语音（好听，需联网；失败自动退回系统语音）");
+    console.log("  auto   = Edge 神经网络语音（免费、需联网；失败自动退回系统语音）");
     console.log("  edge   = 只用 Edge 神经网络语音");
     console.log("  system = 只用本机系统语音（离线，音质一般）");
-    const ttsInput = (await ask("  选择 [auto/edge/system]", config.tts.provider)).toLowerCase();
-    if (ttsInput === "auto" || ttsInput === "edge" || ttsInput === "system") {
-      config.tts.provider = ttsInput;
+    console.log("  openai = OpenAI 兼容 /audio/speech 接口（需要自己的 API Key）");
+    console.log("  azure  = Azure 语音服务（需要 Key 和区域，如 eastasia）");
+    const ttsInput = (await ask("  选择 [auto/edge/system/openai/azure]", config.tts.provider)).toLowerCase();
+    if ((TTS_PROVIDERS as readonly string[]).includes(ttsInput)) {
+      config.tts.provider = ttsInput as TtsProvider;
     } else if (ttsInput) {
       console.log("  输入无法识别，保持原值。");
     }
-    if (config.tts.provider !== "system") {
+    const tts = config.tts;
+    if (tts.provider === "openai") {
+      const keyHint = tts.apiKey ? `已配置 ${maskSecret(tts.apiKey)}，留空保持不变` : "留空则沿用 OPENAI_API_KEY 环境变量";
+      const key = await ask(`  OpenAI TTS API Key（${keyHint}）`, "");
+      if (key) tts.apiKey = key;
+      const base = await ask("  Base URL", tts.baseUrl);
+      if (base) tts.baseUrl = base;
+      const model = await ask("  模型（tts-1 / tts-1-hd / gpt-4o-mini-tts）", tts.model);
+      if (model) tts.model = model;
+      const defaultVoice = /Neural$/i.test(tts.voice) ? "alloy" : tts.voice;
+      const voice = await ask("  音色（alloy、coral、nova、sage、shimmer…）", defaultVoice);
+      if (voice) tts.voice = voice;
+    } else if (tts.provider === "azure") {
+      const keyHint = tts.apiKey ? `已配置 ${maskSecret(tts.apiKey)}，留空保持不变` : "必填";
+      const key = await ask(`  Azure 语音 Key（${keyHint}）`, "");
+      if (key) tts.apiKey = key;
+      const region = await ask("  区域（如 eastasia、southeastasia、westus）", tts.region);
+      if (region) tts.region = region;
+      const voice = await ask("  音色（Azure voice 名，如 zh-CN-XiaoxiaoNeural）", tts.voice);
+      if (voice) tts.voice = voice;
+    } else if (tts.provider !== "system") {
       console.log("  可选音色（输入序号或 Edge voice 名称；之后可随时用 earful voices try-all 试听）：");
       VOICE_PRESETS.forEach((p, i) => {
         console.log(`    ${String(i + 1).padStart(2)}. ${p.label.padEnd(4)} ${p.name.padEnd(34)} ${p.desc}`);
       });
-      const voiceInput = await ask("  音色", config.tts.voice);
+      const voiceInput = await ask("  音色", tts.voice);
       if (voiceInput) {
         const resolved = resolveVoiceArg(voiceInput);
-        if (resolved) config.tts.voice = resolved;
+        if (resolved) tts.voice = resolved;
         else console.log("  输入无法识别，保持原音色（可用 earful voices 查看列表）。");
       }
-      const rateInput = await ask("  语速（如 -5%、+0%、+10%）", config.tts.rate);
-      if (/^[+-]\d+%$/.test(rateInput)) config.tts.rate = rateInput;
+      const rateInput = await ask("  语速（如 -5%、+0%、+10%）", tts.rate);
+      if (/^[+-]\d+%$/.test(rateInput)) tts.rate = rateInput;
       else if (rateInput) console.log("  语速格式应类似 -5%，保持原值。");
     }
   } finally {
@@ -298,6 +321,8 @@ export async function runSetup(opts: SetupOptions = {}): Promise<void> {
     console.log(`语音：${effectiveTts} · ${config.tts.voice}`);
     console.log("\n试一下：           earful \"这是一段测试文字，看看我能不能开口讲话。\"");
     console.log("打开字幕面板：     earful hud");
+    console.log("挑选音色：         earful voices try-all");
+    console.log("开机自启：         earful autostart on");
     console.log("检查环境：         earful doctor");
   }
 }

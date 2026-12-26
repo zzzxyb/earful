@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { claudeHookToUtterance } from "./adapters/claude-code.ts";
 import { parseCodexNotify } from "./adapters/codex.ts";
+import { disableAutostart, enableAutostart, getAutostartStatus } from "./autostart.ts";
 import {
   ApiError,
   ensureDaemon,
@@ -25,6 +26,7 @@ import {
   maskSecret,
   pidPath,
   saveConfig,
+  TTS_PROVIDERS,
   type EarfulConfig,
   type TtsProvider,
 } from "./core/config.ts";
@@ -63,6 +65,7 @@ const HELP = `${NAME} ${VERSION} — 把任何 AI 的长回答，讲成老师上
 桌面集成：
   earful tray                      启动菜单栏（macOS）/ 托盘（Windows）助手 + 全局热键
   earful tray stop                 退出菜单栏 / 托盘助手
+  earful autostart on|off|status   登录后自动启动（macOS LaunchAgent / Windows 注册表 / Linux systemd 用户服务）
   （Linux：用 earful config set clipboard.watch true + 系统快捷键绑定 earful --force --source clipboard）
 
 接入 agent：
@@ -275,6 +278,29 @@ async function cmdControl(action: ControlAction, config: EarfulConfig): Promise<
   }
 }
 
+function cmdAutostart(args: string[]): void {
+  const sub = (args[0] || "status").toLowerCase();
+  if (sub === "on" || sub === "enable") {
+    const res = enableAutostart();
+    console.log(res.message);
+    if (!res.ok) process.exitCode = 1;
+    return;
+  }
+  if (sub === "off" || sub === "disable") {
+    const res = disableAutostart();
+    console.log(res.message);
+    if (!res.ok) process.exitCode = 1;
+    return;
+  }
+  if (sub === "status") {
+    const st = getAutostartStatus();
+    console.log(`登录自启：${st.enabled ? "已开启" : "未开启"}（${st.path}）`);
+    console.log(`  ${st.detail}`);
+    return;
+  }
+  throw new Error(`未知子命令：${sub}（可用：on / off / status）`);
+}
+
 async function cmdVoices(config: EarfulConfig, args: string[]): Promise<void> {
   const sub = args[0] || "list";
   if (sub === "list" || sub === "ls") {
@@ -292,6 +318,7 @@ async function cmdVoices(config: EarfulConfig, args: string[]): Promise<void> {
     console.log("依次试听全部：earful voices try-all");
     console.log("切换默认音色：earful voices use <序号|名称>");
     console.log("调整语速/音调：earful config set tts.rate -8%   /   earful config set tts.pitch -2Hz");
+    console.log("说明：以上是 Edge / Azure 音色；OpenAI TTS 使用 alloy、coral、nova、sage、shimmer 等音色名。");
     return;
   }
   if (sub === "use") {
@@ -450,10 +477,14 @@ const CONFIG_SCHEMA: Record<string, { type: "string" | "number" | "boolean" | "e
   "llm.apiKey": { type: "string" },
   "llm.model": { type: "string" },
   "llm.enabled": { type: "boolean" },
-  "tts.provider": { type: "enum", enumValues: ["auto", "edge", "system"] },
+  "tts.provider": { type: "enum", enumValues: [...TTS_PROVIDERS] },
   "tts.voice": { type: "string" },
   "tts.rate": { type: "string" },
   "tts.pitch": { type: "string" },
+  "tts.apiKey": { type: "string" },
+  "tts.baseUrl": { type: "string" },
+  "tts.model": { type: "string" },
+  "tts.region": { type: "string" },
   "script.durationSec": { type: "number" },
   "script.maxAnswerChars": { type: "number" },
   "daemon.port": { type: "number" },
@@ -520,6 +551,7 @@ function getDeep(obj: unknown, key: string): unknown {
 function maskedConfig(config: EarfulConfig): EarfulConfig {
   const copy = JSON.parse(JSON.stringify(config)) as EarfulConfig;
   if (copy.llm.apiKey) copy.llm.apiKey = maskSecret(copy.llm.apiKey);
+  if (copy.tts.apiKey) copy.tts.apiKey = maskSecret(copy.tts.apiKey);
   return copy;
 }
 
@@ -538,7 +570,7 @@ async function cmdConfig(args: string[], config: EarfulConfig): Promise<void> {
     if (!key) throw new Error("用法：earful config get <key>");
     if (!CONFIG_SCHEMA[key]) throw new Error(`未知配置项：${key}`);
     const value = getDeep(config, key);
-    if (key === "llm.apiKey" && typeof value === "string") console.log(value ? maskSecret(value) : "");
+    if ((key === "llm.apiKey" || key === "tts.apiKey") && typeof value === "string") console.log(value ? maskSecret(value) : "");
     else if (typeof value === "object") console.log(JSON.stringify(value));
     else console.log(String(value ?? ""));
     return;
@@ -550,7 +582,7 @@ async function cmdConfig(args: string[], config: EarfulConfig): Promise<void> {
     const value = parseConfigValue(key, rawValue);
     setDeep(config as unknown as Record<string, unknown>, key, value);
     saveConfig(config);
-    const shown = key === "llm.apiKey" && typeof value === "string" ? maskSecret(value) : String(value);
+    const shown = (key === "llm.apiKey" || key === "tts.apiKey") && typeof value === "string" ? maskSecret(value) : String(value);
     console.log(`已保存：${key} = ${shown}`);
     const reloaded = await notifyDaemonReload(config);
     if (key === "daemon.port") {
@@ -600,9 +632,23 @@ async function cmdDoctor(config: EarfulConfig): Promise<void> {
   }
 
   const speakerInfo = new SystemSpeaker().info();
-  console.log(`语音：provider=${config.tts.provider} · voice=${config.tts.voice} · rate=${config.tts.rate}`);
-  console.log(`  ↳ 在线 Edge TTS：已内置（需要联网，失败自动退回系统语音）`);
-  console.log(`  ↳ 音频播放器：${speakerInfo.audioBackend ?? "未找到（Edge 音频将无法播放，会退回系统语音）"}`);
+  console.log(
+    `语音：provider=${config.tts.provider} · voice=${config.tts.voice} · rate=${config.tts.rate} · pitch=${config.tts.pitch}`,
+  );
+  if (config.tts.provider === "openai") {
+    const key = config.tts.apiKey || process.env.EARFUL_TTS_API_KEY || process.env.OPENAI_API_KEY || "";
+    console.log(
+      `  ↳ OpenAI 兼容 TTS：model=${config.tts.model} · baseUrl=${config.tts.baseUrl} · Key ${key ? maskSecret(key) : "未配置"}`,
+    );
+  } else if (config.tts.provider === "azure") {
+    const key = config.tts.apiKey || process.env.EARFUL_TTS_API_KEY || process.env.AZURE_SPEECH_KEY || "";
+    console.log(`  ↳ Azure 语音：region=${config.tts.region || "未配置"} · Key ${key ? maskSecret(key) : "未配置"}`);
+  } else if (config.tts.provider === "system") {
+    console.log("  ↳ 使用本机系统语音（离线）");
+  } else {
+    console.log("  ↳ 在线 Edge TTS：已内置（需要联网，失败自动退回系统语音）");
+  }
+  console.log(`  ↳ 音频播放器：${speakerInfo.audioBackend ?? "未找到（云端/Edge 音频将无法播放，会退回系统语音）"}`);
   console.log(`  ↳ 系统语音兜底：${speakerInfo.systemTts ?? "未找到"}`);
 
   const clip = firstClipboardBinary();
@@ -695,7 +741,9 @@ function parseSetupArgs(args: string[]): SetupOptions {
       }
       case "--tts": {
         const v = args[++i];
-        if (v !== "auto" && v !== "edge" && v !== "system") throw new Error("--tts 只能是 auto、edge 或 system");
+        if (!v || !(TTS_PROVIDERS as readonly string[]).includes(v)) {
+          throw new Error(`--tts 只能是 ${TTS_PROVIDERS.join(" / ")}`);
+        }
         opts.tts = v as TtsProvider;
         break;
       }
@@ -753,6 +801,9 @@ async function main(): Promise<void> {
       case "voices":
       case "voice":
         await cmdVoices(loadConfig(), argv.slice(1));
+        break;
+      case "autostart":
+        cmdAutostart(argv.slice(1));
         break;
       case "status":
         await cmdStatus(loadConfig());

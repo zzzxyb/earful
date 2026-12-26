@@ -81,6 +81,7 @@ earful
 
 earful hud        # 打开同步字幕 + 控制面板（localhost；也可以直接在页面里粘贴回答）
 earful tray       # 菜单栏（macOS）/ 托盘（Windows）常驻 + 全局热键 + 剪贴板监听
+earful autostart on   # 登录后自动启动（重启电脑也不会再静默失效）
 ```
 
 `setup` 做完之后你什么都不用管：在 Claude Code / Codex / Orca 里正常提问，回答完几秒内耳机里就会开讲；其他桌面应用复制回答后按 ⌥⇧S（macOS）/ Ctrl+Alt+S（Windows）或在托盘菜单点「讲解剪贴板」。
@@ -124,10 +125,14 @@ earful config set llm.apiKey sk-xxxx
 
 | 配置 | 默认 | 说明 |
 | --- | --- | --- |
-| `tts.provider` | `auto` | `auto` = Edge 神经网络语音，失败自动退回系统语音；`edge` = 只用 Edge；`system` = 只用本机系统语音（离线） |
-| `tts.voice` | `zh-CN-XiaoxiaoNeural` | Edge 音色；内置 14 个精选预设，见下方 `earful voices` |
+| `tts.provider` | `auto` | `auto` = Edge 神经网络语音（失败自动退回系统语音）；`edge` = 只用 Edge；`system` = 只用本机系统语音（离线）；`openai` = OpenAI 兼容 `/audio/speech` 接口；`azure` = Azure 官方语音服务 |
+| `tts.voice` | `zh-CN-XiaoxiaoNeural` | 音色；Edge/Azure 内置 14 个精选预设，见下方 `earful voices`；OpenAI 用 `alloy`、`coral`、`nova`、`sage`、`shimmer` 等 |
 | `tts.rate` | `-5%` | 语速（比默认略慢一点，讲课更从容），如 `-8%`、`+0%`、`+10%` |
-| `tts.pitch` | `+0Hz` | 音调，如 `-2Hz` 更低沉、`+2Hz` 更明亮，也支持 `st`（半音）/ `%` |
+| `tts.pitch` | `+0Hz` | 音调，如 `-2Hz` 更低沉、`+2Hz` 更明亮，也支持 `st`（半音）/ `%`（Edge / Azure 生效） |
+| `tts.apiKey` | 空 | `openai` / `azure` 使用的 TTS Key（不回退复用 `llm.apiKey`；`openai` 也可用 `OPENAI_API_KEY` 或 `EARFUL_TTS_API_KEY`，`azure` 可用 `AZURE_SPEECH_KEY`） |
+| `tts.baseUrl` | `https://api.openai.com/v1` | `openai` provider 的接口地址（可接任何兼容 `/audio/speech` 的服务） |
+| `tts.model` | `gpt-4o-mini-tts` | `openai` provider 的模型：`gpt-4o-mini-tts` / `tts-1` / `tts-1-hd` |
+| `tts.region` | 空 | `azure` provider 的区域，如 `eastasia`、`southeastasia`、`westus`（也可用 `AZURE_SPEECH_REGION`） |
 
 - **在线语音**：Edge TTS（微软神经语音，免费、需联网，非官方接口，已内置无须安装），使用 **24kHz 96kbps MP3**（比 48kbps 明显更清晰）。音频按句缓存到 `~/.earful/cache/audio/`。
 - **音频播放**：macOS 用系统自带 `afplay`；Linux 需要 `mpv` / `ffplay` / `mpg123` 之一；Windows 需要 `ffplay` 或 `mpv`（如 `winget install Gyan.FFmpeg`）。
@@ -147,6 +152,32 @@ earful config set tts.pitch -2Hz # 音调再调一点
 ```
 
 精选音色：晓晓（温柔女声，默认）、晓伊（活泼女声）、云希（温暖男声，讲课感强）、云扬（沉稳男声）、云健（磁性男声）、云夏（少年男声）、晓北（东北口音）、晓妮（陕西口音）、晓臻 / 晓雨（台湾女声）、曉曼 / 雲龍（粤语）、Aria / Guy（英语）。任何 Edge voice 短名（`xx-XX-XxxNeural`）都可以直接 `earful voices use <名称>`，`earful setup` 也会让你从列表里选。
+
+#### 可插拔 TTS 引擎
+
+默认 Edge TTS 免费好用，但它是非官方接口、音色上限也有限。`tts.provider` 已经插件化（`AudioTtsProvider` 接口 + `TtsService` 注册/切换，见 `src/core/tts.ts`），内置 5 种后端：
+
+```bash
+# OpenAI TTS（tts-1 / tts-1-hd / gpt-4o-mini-tts）
+earful config set tts.provider openai
+earful config set tts.apiKey sk-xxxx
+earful config set tts.model gpt-4o-mini-tts
+earful config set tts.voice coral
+
+# Azure 官方语音服务（与 Edge 同款音色，走稳定的官方 REST 接口）
+earful config set tts.provider azure
+earful config set tts.apiKey <azure-speech-key>
+earful config set tts.region eastasia
+earful config set tts.voice zh-CN-YunxiNeural
+
+# 回到默认的免费 Edge 语音
+earful config set tts.provider auto
+```
+
+- 所有 provider 修改即时生效；切换后可以 `earful voices try` 试听、`earful doctor` 确认当前引擎。
+- 任何在线 TTS 失败都会自动退回系统语音并继续讲解，不会静音。
+- `openai` 若仍配置着 Edge 音色名会自动改用 `alloy`；`tts.rate` 对 `tts-1` / `tts-1-hd` 会换算成 `speed`，`gpt-4o-mini-tts` 会附带“老师讲课”风格的 instructions。
+- 想接别的 TTS（ElevenLabs、火山、本地 CosyVoice 等）：实现 `AudioTtsProvider` 三个方法并在 `createAudioTtsProvider` 注册即可，欢迎 PR。
 
 ### 其他配置项
 
@@ -262,6 +293,20 @@ earful config set clipboard.minChars 120   # 至少多少字才触发
 - macOS / Linux 由守护进程轮询 `pbpaste` / `wl-paste` / `xclip`；Windows 由托盘助手内部轮询（避免反复启动 PowerShell），所以 Windows 上开启复制即讲需要 `earful tray` 在运行。
 - 开关也可以在托盘菜单里点「自动讲解复制的回答」。
 
+### 开机自启
+
+```bash
+earful autostart on      # 登录后自动启动（立即写入并加载）
+earful autostart status  # 查看是否已开启及配置文件位置
+earful autostart off     # 关闭登录自启（不影响当前正在运行的进程）
+```
+
+| 平台 | 写入位置 | 登录后运行 |
+| --- | --- | --- |
+| macOS | `~/Library/LaunchAgents/com.earful.tray.plist`（`RunAtLoad`，日志 `~/.earful/autostart.log`） | `earful tray`（守护进程 + 菜单栏助手） |
+| Windows | 注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `Earful` 值 | `earful tray` |
+| Linux | `~/.config/systemd/user/earful-daemon.service`（没有 systemd 用户会话时退回 `~/.config/autostart/earful.desktop`） | `earful daemon`（Linux 没有托盘助手） |
+
 ## 架构
 
 ```
@@ -280,7 +325,7 @@ earful config set clipboard.minChars 120   # 至少多少字才触发
           归一化（去 ANSI / 系统标签）
           → RewriteEngine（OpenAI 兼容流式 LLM，或离线抽取式兜底）
           → StreamingSentenceChunker（流式分句）
-          → TTS：Edge 神经网络语音（msedge-tts，按句缓存）/ 系统语音
+          → TTS：可插拔 provider（Edge / 系统 / OpenAI / Azure，按句缓存）
           → 播放队列（下一句在播放当前句时已合成）
           → 缓存（讲课稿 + 音频）· 去重 · 历史 · SSE 事件
                     │ 流式事件
@@ -305,10 +350,11 @@ src/
   daemon.ts              本地守护进程：HTTP + SSE + 会话编排 + 缓存/历史/去重
   client.ts              CLI → daemon 的客户端（自动拉起 daemon、hook 命令生成）
   setup.ts               交互式配置 + 安装/卸载 hooks
+  autostart.ts           登录自启（LaunchAgent / 注册表 Run / systemd 用户服务 / XDG autostart）
   core/
     pipeline.ts          SessionRunner：LLM → 分句 → TTS → 播放 的流式管线与控制
     llm.ts               OpenAI 兼容 SSE 流式客户端
-    tts.ts               Edge TTS 引擎 + 音频缓存
+    tts.ts               可插拔 TTS：Edge / OpenAI / Azure provider + TtsService + 音频缓存
     player.ts            跨平台播放器 / 系统语音（afplay、mpv、ffplay、say、SAPI、spd-say）
     chunker.ts           流式分句
     prompt.ts            老师风格讲课稿提示词（带 PROMPT_VERSION 用于缓存失效）
@@ -332,7 +378,7 @@ src/
     earful-tray.ps1      Windows 托盘助手（WinForms NotifyIcon + RegisterHotKey）
   voices.ts              精选音色预设、音色参数解析与试听
   hud/assets.ts          内联 HUD 页面（无构建步骤、无外部资源）
-tests/                   88 个单元/集成测试（bun test）
+tests/                   101 个测试（bun test；Linux 专属用例在 macOS 上跳过）
 scripts/                 交叉编译与安装脚本
 docs/demo.gif            HUD 演示（由真实截图生成）
 docs/adapters.md         适配器开发指南与本地 API 参考
@@ -342,7 +388,7 @@ docs/adapters.md         适配器开发指南与本地 API 参考
 
 ```bash
 bun install
-bun test                 # 88 个测试：解析器、分句、管线控制、HTTP API、hook 安装/恢复、剪贴板监听、配置热加载、音色预设...
+bun test                 # 101 个测试：解析器、分句、管线控制、HTTP API、hook 安装/恢复、剪贴板监听、配置热加载、音色预设、TTS provider、开机自启...
 bunx tsc --noEmit        # 类型检查
 bun run build            # 构建当前平台二进制
 bun run build:all        # 交叉编译所有平台
@@ -391,8 +437,14 @@ bun src/cli.ts doctor    # 用源码直接运行
 **改了配置但没生效？**
 现在 `config set` / `setup` 会立即通知运行中的守护进程，守护进程每次处理新讲解前也会自动检查配置文件变化；只有 `daemon.port` 需要 `earful daemon stop` 后重启。
 
+**电脑重启后没声音了？**
+守护进程和菜单栏助手不会自己启动，运行 `earful autostart on` 开启登录自启即可（macOS 写入 LaunchAgent，Windows 写入注册表 Run，Linux 用 systemd 用户服务）；也可以随时手动 `earful tray`。
+
+**觉得 Edge 声音还是不够好？**
+先 `earful voices try-all` 挑一个顺耳的音色并调 `tts.rate` / `tts.pitch`；仍不满意可切换 `tts.provider` 到 `openai`（OpenAI 兼容 TTS）或 `azure`（Azure 官方语音），配置方式见上文「可插拔 TTS 引擎」。
+
 **隐私**
-- 回答文本只会发给你配置的大模型服务和 Edge TTS（如果用 Edge 语音）；`llm` 用 Ollama + `tts.provider=system` 时全部在本机完成。
+- 回答文本只会发给你配置的大模型服务和 TTS 服务（Edge / OpenAI / Azure 等你选择的 provider）；`llm` 用 Ollama + `tts.provider=system` 时全部在本机完成。
 - 本地 HTTP/SSE 接口只绑定 `127.0.0.1`，需要 `~/.earful/token` 才能访问；HUD 页面本身不含内容，token 通过 URL 参数传给本地页面脚本。
 - 不收集任何遥测数据。
 
@@ -400,8 +452,9 @@ bun src/cli.ts doctor    # 用源码直接运行
 
 - **v0.1**：守护进程 + CLI 核心流式管线；Claude Code / Codex / Orca 接入；Edge TTS / 系统语音；剪贴板 / 管道 / 文件；同步字幕 HUD；缓存与去重；跨平台单文件二进制
 - **v0.2**：菜单栏 / 托盘常驻 + 全局热键 + 剪贴板监听（复制即讲）；HUD 粘贴框；配置热加载；Windows SAPI 中文编码修复；三平台 CI 矩阵 + Release 自动构建
-- **v0.3（当前）**：精选音色预设 + `earful voices` 试听 / 切换；Edge TTS 升级 96kbps 高清音频；新增 `tts.pitch` 与更从容的默认语速（-5%）；`earful setup` 支持选音色与语速
-- **v0.4**：按语言自动选音色 / 本地 TTS / 可插拔云端 TTS provider；更多 agent 适配器（Cursor、Gemini CLI 等）；精确续播（mpv IPC）；交互追问（「再讲简单点」）、语音指令、远程 / SSH 会话回传本机播放
+- **v0.3**：精选音色预设 + `earful voices` 试听 / 切换；Edge TTS 升级 96kbps 高清音频；新增 `tts.pitch` 与更从容的默认语速（-5%）；`earful setup` 支持选音色与语速
+- **v0.4（当前）**：登录自启 `earful autostart on|off|status`（macOS LaunchAgent / Windows 注册表 / Linux systemd 用户服务）；TTS provider 插件化（Edge / 系统 / OpenAI 兼容 TTS / Azure 官方语音，按 provider 配置 Key/模型/区域）
+- **v0.5**：按语言自动选音色；本地 TTS（CosyVoice 等）与更多云端 provider（ElevenLabs、火山等）；更多 agent 适配器（Cursor、Gemini CLI 等）；精确续播（mpv IPC）；交互追问（「再讲简单点」）、语音指令、远程 / SSH 会话回传本机播放
 
 ## 参与贡献
 

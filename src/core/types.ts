@@ -26,6 +26,8 @@ export type SessionStatus =
 
 export type ChunkState = "pending" | "speaking" | "done" | "skipped";
 
+export type TtsKind = "edge" | "openai" | "azure" | "system" | "none";
+
 export interface ChunkInfo {
   seq: number;
   text: string;
@@ -40,7 +42,7 @@ export interface SessionSnapshot {
   status: SessionStatus;
   script: string;
   chunks: ChunkInfo[];
-  tts: "edge" | "system" | "none";
+  tts: TtsKind;
   llm: "llm" | "fallback" | "cache";
   error?: string;
   startedAt: number;
