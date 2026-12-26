@@ -26,6 +26,7 @@ import {
 } from "./integrations/codex-notify.ts";
 import { loadHooksState, saveHooksState } from "./integrations/hooks-state.ts";
 import { resolveOrcaBin } from "./integrations/orca-watch.ts";
+import { resolveVoiceArg, VOICE_PRESETS } from "./voices.ts";
 
 export interface SetupOptions {
   yes?: boolean;
@@ -150,8 +151,19 @@ async function promptConfig(config: EarfulConfig): Promise<void> {
       console.log("  输入无法识别，保持原值。");
     }
     if (config.tts.provider !== "system") {
-      const voiceInput = await ask("  音色（Edge voice）", config.tts.voice);
-      if (voiceInput) config.tts.voice = voiceInput;
+      console.log("  可选音色（输入序号或 Edge voice 名称；之后可随时用 earful voices try-all 试听）：");
+      VOICE_PRESETS.forEach((p, i) => {
+        console.log(`    ${String(i + 1).padStart(2)}. ${p.label.padEnd(4)} ${p.name.padEnd(34)} ${p.desc}`);
+      });
+      const voiceInput = await ask("  音色", config.tts.voice);
+      if (voiceInput) {
+        const resolved = resolveVoiceArg(voiceInput);
+        if (resolved) config.tts.voice = resolved;
+        else console.log("  输入无法识别，保持原音色（可用 earful voices 查看列表）。");
+      }
+      const rateInput = await ask("  语速（如 -5%、+0%、+10%）", config.tts.rate);
+      if (/^[+-]\d+%$/.test(rateInput)) config.tts.rate = rateInput;
+      else if (rateInput) console.log("  语速格式应类似 -5%，保持原值。");
     }
   } finally {
     rl.close();

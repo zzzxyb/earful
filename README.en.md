@@ -18,6 +18,7 @@ Earful is a local-first open-source tool. When Claude Code, Codex, Orca — or a
 - **Always has a fallback**: no LLM key → extractive "read the key points" script; Edge TTS unavailable → system TTS (`say` on macOS, SAPI on Windows, `spd-say`/`espeak-ng` on Linux); no audio player → system TTS.
 - **Controls & HUD**: pause / resume / skip / stop / replay from CLI or the localhost HUD, synced sentence highlighting, and a paste box to dictate any text right from the HUD.
 - **Any desktop app**: `earful tray` gives you a menu bar (macOS) / system tray (Windows) icon, a global hotkey (⌥⇧S on macOS, Ctrl+Alt+S on Windows) to explain whatever is on your clipboard, and an optional "explain on copy" clipboard watcher (`clipboard.watch`).
+- **Voices you can pick**: `earful voices` lists 14 curated Edge neural voices (Xiaoxiao, Yunxi, Yunyang, ...), `earful voices try <n>` / `try-all` previews them, and `earful voices use <n>` switches instantly. Edge audio is synthesized at 24kHz 96kbps MP3 with a calmer `-5%` rate and optional `tts.pitch`.
 - **Live config**: `earful config set` and `earful setup` notify the running daemon, which also reloads `config.json` automatically.
 - **macOS, Windows and Linux**: TypeScript + Bun, compiled to a single binary.
 
@@ -49,6 +50,7 @@ earful "这是一段测试回答。它会被讲成老师风格的口语讲解。
 earful            # no args: speak whatever is in the clipboard
 earful hud        # subtitle & control panel, with a paste box
 earful tray       # menu bar / system tray + global hotkey + clipboard watcher
+earful voices     # list / preview / switch voices (try-all, use <n>)
 earful status | pause | resume | toggle-pause | skip | stop | replay | last
 ```
 

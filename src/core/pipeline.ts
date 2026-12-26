@@ -278,6 +278,7 @@ export class SessionRunner {
           const path = await edge.synthesizeToFile(item.text, {
             voice: config.tts.voice,
             rate: config.tts.rate,
+            pitch: config.tts.pitch,
             signal: this.abort.signal,
           });
           playItem = { seq: item.seq, text: item.text, audioPath: path, tts: "edge" };

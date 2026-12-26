@@ -125,13 +125,28 @@ earful config set llm.apiKey sk-xxxx
 | 配置 | 默认 | 说明 |
 | --- | --- | --- |
 | `tts.provider` | `auto` | `auto` = Edge 神经网络语音，失败自动退回系统语音；`edge` = 只用 Edge；`system` = 只用本机系统语音（离线） |
-| `tts.voice` | `zh-CN-XiaoxiaoNeural` | Edge 音色，如 `zh-CN-YunxiNeural`（男声）、`zh-CN-XiaoyiNeural`、`zh-CN-YunjianNeural` |
-| `tts.rate` | `+0%` | 语速，如 `-10%` 慢一点 |
+| `tts.voice` | `zh-CN-XiaoxiaoNeural` | Edge 音色；内置 14 个精选预设，见下方 `earful voices` |
+| `tts.rate` | `-5%` | 语速（比默认略慢一点，讲课更从容），如 `-8%`、`+0%`、`+10%` |
+| `tts.pitch` | `+0Hz` | 音调，如 `-2Hz` 更低沉、`+2Hz` 更明亮，也支持 `st`（半音）/ `%` |
 
-- **在线语音**：Edge TTS（微软神经语音，免费、需联网，非官方接口，已内置无须安装）。音频按句缓存到 `~/.earful/cache/audio/`。
+- **在线语音**：Edge TTS（微软神经语音，免费、需联网，非官方接口，已内置无须安装），使用 **24kHz 96kbps MP3**（比 48kbps 明显更清晰）。音频按句缓存到 `~/.earful/cache/audio/`。
 - **音频播放**：macOS 用系统自带 `afplay`；Linux 需要 `mpv` / `ffplay` / `mpg123` 之一；Windows 需要 `ffplay` 或 `mpv`（如 `winget install Gyan.FFmpeg`）。
 - **系统语音兜底**：macOS `say`（自动选中文语音）、Windows SAPI（PowerShell）、Linux `spd-say` / `espeak-ng` / `espeak`。如果 Windows 上没装 `ffplay`/`mpv`，会自动使用 SAPI 朗读。
 - 完全离线方案：`llm` 用 Ollama + `tts.provider=system`。
+
+#### 挑选音色
+
+```bash
+earful voices                    # 列出精选音色（★ 标出当前音色）
+earful voices try 3              # 试听 3 号音色（不改配置）；后面也可以接自定义文本
+earful voices try-all            # 依次试听全部精选音色，挑一个顺耳的
+earful voices use 3              # 设为默认音色（即时生效）
+earful voices use zh-CN-YunxiNeural
+earful config set tts.rate -8%   # 语速再调一点
+earful config set tts.pitch -2Hz # 音调再调一点
+```
+
+精选音色：晓晓（温柔女声，默认）、晓伊（活泼女声）、云希（温暖男声，讲课感强）、云扬（沉稳男声）、云健（磁性男声）、云夏（少年男声）、晓北（东北口音）、晓妮（陕西口音）、晓臻 / 晓雨（台湾女声）、曉曼 / 雲龍（粤语）、Aria / Guy（英语）。任何 Edge voice 短名（`xx-XX-XxxNeural`）都可以直接 `earful voices use <名称>`，`earful setup` 也会让你从列表里选。
 
 ### 其他配置项
 
@@ -315,8 +330,9 @@ src/
     index.ts             启动/停止菜单栏、托盘助手（编译/生成平台脚本、pid 管理）
     earful-tray.swift    macOS 菜单栏助手（AppKit + Carbon 全局热键）
     earful-tray.ps1      Windows 托盘助手（WinForms NotifyIcon + RegisterHotKey）
+  voices.ts              精选音色预设、音色参数解析与试听
   hud/assets.ts          内联 HUD 页面（无构建步骤、无外部资源）
-tests/                   79 个单元/集成测试（bun test）
+tests/                   88 个单元/集成测试（bun test）
 scripts/                 交叉编译与安装脚本
 docs/demo.gif            HUD 演示（由真实截图生成）
 docs/adapters.md         适配器开发指南与本地 API 参考
@@ -326,7 +342,7 @@ docs/adapters.md         适配器开发指南与本地 API 参考
 
 ```bash
 bun install
-bun test                 # 79 个测试：解析器、分句、管线控制、HTTP API、hook 安装/恢复、剪贴板监听、配置热加载...
+bun test                 # 88 个测试：解析器、分句、管线控制、HTTP API、hook 安装/恢复、剪贴板监听、配置热加载、音色预设...
 bunx tsc --noEmit        # 类型检查
 bun run build            # 构建当前平台二进制
 bun run build:all        # 交叉编译所有平台
@@ -383,8 +399,9 @@ bun src/cli.ts doctor    # 用源码直接运行
 ## 路线图
 
 - **v0.1**：守护进程 + CLI 核心流式管线；Claude Code / Codex / Orca 接入；Edge TTS / 系统语音；剪贴板 / 管道 / 文件；同步字幕 HUD；缓存与去重；跨平台单文件二进制
-- **v0.2（当前）**：菜单栏 / 托盘常驻 + 全局热键 + 剪贴板监听（复制即讲）；HUD 粘贴框；配置热加载；Windows SAPI 中文编码修复；三平台 CI 矩阵 + Release 自动构建
-- **v0.3**：更多音色 / 按语言自动选音色 / 本地 TTS；更多 agent 适配器（Cursor、Gemini CLI 等）；精确续播（mpv IPC）；交互追问（「再讲简单点」）、语音指令、远程 / SSH 会话回传本机播放
+- **v0.2**：菜单栏 / 托盘常驻 + 全局热键 + 剪贴板监听（复制即讲）；HUD 粘贴框；配置热加载；Windows SAPI 中文编码修复；三平台 CI 矩阵 + Release 自动构建
+- **v0.3（当前）**：精选音色预设 + `earful voices` 试听 / 切换；Edge TTS 升级 96kbps 高清音频；新增 `tts.pitch` 与更从容的默认语速（-5%）；`earful setup` 支持选音色与语速
+- **v0.4**：按语言自动选音色 / 本地 TTS / 可插拔云端 TTS provider；更多 agent 适配器（Cursor、Gemini CLI 等）；精确续播（mpv IPC）；交互追问（「再讲简单点」）、语音指令、远程 / SSH 会话回传本机播放
 
 ## 参与贡献
 

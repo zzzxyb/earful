@@ -39,6 +39,7 @@ import { loadHooksState } from "./integrations/hooks-state.ts";
 import { resolveOrcaBin } from "./integrations/orca-watch.ts";
 import { runSetup, type SetupOptions } from "./setup.ts";
 import { isTrayRunning, startTray, stopTray } from "./tray/index.ts";
+import { describeVoice, previewVoice, resolveVoiceArg, VOICE_PRESETS } from "./voices.ts";
 import { NAME, VERSION } from "./version.ts";
 
 const HELP = `${NAME} ${VERSION} — 把任何 AI 的长回答，讲成老师上课
@@ -52,6 +53,12 @@ const HELP = `${NAME} ${VERSION} — 把任何 AI 的长回答，讲成老师上
   earful status                    查看当前状态与最近讲解
   earful pause | resume | skip | stop | replay | toggle-pause
   earful hud [--no-open]           打开同步字幕与控制面板
+
+音色：
+  earful voices                    列出精选音色（当前音色标 ★）
+  earful voices try [音色|序号] [文本]  试听某个音色（不修改配置）
+  earful voices try-all            依次试听全部精选音色
+  earful voices use <音色|序号>    设为默认音色（即时生效）
 
 桌面集成：
   earful tray                      启动菜单栏（macOS）/ 托盘（Windows）助手 + 全局热键
@@ -268,6 +275,67 @@ async function cmdControl(action: ControlAction, config: EarfulConfig): Promise<
   }
 }
 
+async function cmdVoices(config: EarfulConfig, args: string[]): Promise<void> {
+  const sub = args[0] || "list";
+  if (sub === "list" || sub === "ls") {
+    const current = config.tts.voice;
+    console.log(`当前音色：${describeVoice(current)}（${current}） · 语速 ${config.tts.rate} · 音调 ${config.tts.pitch}`);
+    console.log("");
+    VOICE_PRESETS.forEach((p, i) => {
+      const mark = p.name === current ? "★" : " ";
+      console.log(`${mark} ${String(i + 1).padStart(2)}. ${p.label.padEnd(4)} ${p.name.padEnd(34)} ${p.desc}`);
+    });
+    if (!VOICE_PRESETS.some((p) => p.name === current)) {
+      console.log(`\n当前音色 ${current} 不在精选列表中（自定义 Edge voice）。`);
+    }
+    console.log("\n试听某个音色：earful voices try <序号|名称>");
+    console.log("依次试听全部：earful voices try-all");
+    console.log("切换默认音色：earful voices use <序号|名称>");
+    console.log("调整语速/音调：earful config set tts.rate -8%   /   earful config set tts.pitch -2Hz");
+    return;
+  }
+  if (sub === "use") {
+    const input = args[1];
+    if (!input) throw new Error("用法：earful voices use <序号|音色名>");
+    const voice = resolveVoiceArg(input);
+    if (!voice) throw new Error(`无法识别音色：${input}。运行 earful voices 查看可选音色。`);
+    config.tts.voice = voice;
+    saveConfig(config);
+    const reloaded = await notifyDaemonReload(config);
+    console.log(`已切换音色：${describeVoice(voice)}（${voice}）${reloaded ? "，已即时生效" : "，下次讲解生效"}。`);
+    console.log("试听一下：earful voices try");
+    return;
+  }
+  if (sub === "try") {
+    let voice = config.tts.voice;
+    let restStart = 1;
+    const first = args[1];
+    if (first !== undefined) {
+      const parsed = resolveVoiceArg(first);
+      if (parsed) {
+        voice = parsed;
+        restStart = 2;
+      }
+    }
+    const sample = args.slice(restStart).join(" ").trim() || undefined;
+    console.log(`▶ 试听：${describeVoice(voice)} · 语速 ${config.tts.rate} · 音调 ${config.tts.pitch}`);
+    const res = await previewVoice(config, voice, sample);
+    console.log(res.message);
+    if (!res.ok) process.exitCode = 1;
+    return;
+  }
+  if (sub === "try-all") {
+    for (const p of VOICE_PRESETS) {
+      console.log(`\n▶ ${p.label} · ${p.desc}（${p.name}）`);
+      const res = await previewVoice(config, p.name);
+      if (!res.ok) console.log(res.message);
+    }
+    console.log("\n试听完成。用 earful voices use <序号|名称> 切换默认音色。");
+    return;
+  }
+  throw new Error(`未知子命令：${sub}（可用：list / try / try-all / use）`);
+}
+
 async function cmdTogglePause(config: EarfulConfig): Promise<void> {
   if (!(await healthCheck(config.daemon.port))) {
     console.log("Earful 守护进程没有在运行，当前没有正在讲解的内容。");
@@ -385,6 +453,7 @@ const CONFIG_SCHEMA: Record<string, { type: "string" | "number" | "boolean" | "e
   "tts.provider": { type: "enum", enumValues: ["auto", "edge", "system"] },
   "tts.voice": { type: "string" },
   "tts.rate": { type: "string" },
+  "tts.pitch": { type: "string" },
   "script.durationSec": { type: "number" },
   "script.maxAnswerChars": { type: "number" },
   "daemon.port": { type: "number" },
@@ -423,6 +492,9 @@ function parseConfigValue(key: string, raw: string): string | number | boolean {
   }
   if (key === "tts.rate" && !/^[+-]\d+%$/.test(raw)) {
     throw new Error("tts.rate 格式应类似 +0% 或 -10%");
+  }
+  if (key === "tts.pitch" && !/^[+-]\d+(Hz|st|%)$/.test(raw)) {
+    throw new Error("tts.pitch 格式应类似 +0Hz、-2Hz 或 -10%");
   }
   return raw;
 }
@@ -677,6 +749,10 @@ async function main(): Promise<void> {
         break;
       case "tray":
         await cmdTray(loadConfig(), argv.slice(1));
+        break;
+      case "voices":
+      case "voice":
+        await cmdVoices(loadConfig(), argv.slice(1));
         break;
       case "status":
         await cmdStatus(loadConfig());

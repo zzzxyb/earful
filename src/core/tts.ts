@@ -8,8 +8,12 @@ import { logLine } from "./log.ts";
 export interface SynthesizeOptions {
   voice: string;
   rate: string;
+  pitch?: string;
   signal?: AbortSignal;
 }
+
+/** Bump when the Edge audio format changes so cached MP3s are regenerated. */
+const AUDIO_CACHE_VERSION = "v2-96k";
 
 /**
  * Edge neural TTS through msedge-tts.
@@ -22,14 +26,14 @@ export class EdgeTtsEngine {
 
   constructor(private readonly dir: string) {}
 
-  private cachePath(voice: string, rate: string, text: string): string {
-    return join(this.dir, `${sha1(`${voice}|${rate}|${text}`)}.mp3`);
+  private cachePath(voice: string, rate: string, pitch: string, text: string): string {
+    return join(this.dir, `${sha1(`${AUDIO_CACHE_VERSION}|${voice}|${rate}|${pitch}|${text}`)}.mp3`);
   }
 
   /** Synthesize a chunk to a cached MP3 file and return its path. */
   async synthesizeToFile(text: string, opts: SynthesizeOptions): Promise<string> {
     mkdirSync(this.dir, { recursive: true });
-    const path = this.cachePath(opts.voice, opts.rate, text);
+    const path = this.cachePath(opts.voice, opts.rate, opts.pitch ?? "+0Hz", text);
     if (existsSync(path)) {
       try {
         if (statSync(path).size > 0) return path;
@@ -59,7 +63,7 @@ export class EdgeTtsEngine {
   private async synth(text: string, opts: SynthesizeOptions): Promise<Buffer> {
     try {
       const engine = await this.ensureEngine(opts.voice);
-      return await this.streamOnce(engine, text, opts.rate, opts.signal);
+      return await this.streamOnce(engine, text, opts.rate, opts.pitch ?? "+0Hz", opts.signal);
     } catch (err) {
       this.close();
       throw err;
@@ -71,7 +75,8 @@ export class EdgeTtsEngine {
     this.close();
     const engine = new MsEdgeTTS({ connectionTimeoutMs: 10_000, synthesisTimeoutMs: 25_000 });
     try {
-      await engine.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+      // 96kbps MP3 sounds noticeably clearer than the 48kbps default.
+      await engine.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3);
     } catch (err) {
       try {
         engine.close();
@@ -85,14 +90,17 @@ export class EdgeTtsEngine {
     return engine;
   }
 
-  private streamOnce(engine: MsEdgeTTS, text: string, rate: string, signal?: AbortSignal): Promise<Buffer> {
+  private streamOnce(engine: MsEdgeTTS, text: string, rate: string, pitch: string, signal?: AbortSignal): Promise<Buffer> {
     return new Promise<Buffer>((resolve, reject) => {
       let settled = false;
       const chunks: Buffer[] = [];
       let stream: Readable;
       try {
-        const options = rate && rate !== "+0%" ? { rate } : undefined;
-        stream = engine.toStream(text, options as never).audioStream;
+        const options: { rate?: string; pitch?: string } = {};
+        if (rate && rate !== "+0%") options.rate = rate;
+        if (pitch && pitch !== "+0Hz") options.pitch = pitch;
+        const prosody = options.rate || options.pitch ? options : undefined;
+        stream = engine.toStream(text, prosody as never).audioStream;
       } catch (err) {
         reject(err);
         return;

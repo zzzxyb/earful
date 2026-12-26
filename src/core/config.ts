@@ -16,6 +16,7 @@ export interface EarfulConfig {
     provider: TtsProvider;
     voice: string;
     rate: string;
+    pitch: string;
   };
   script: {
     durationSec: number;
@@ -58,7 +59,8 @@ export function defaultConfig(): EarfulConfig {
     tts: {
       provider: "auto",
       voice: "zh-CN-XiaoxiaoNeural",
-      rate: "+0%",
+      rate: "-5%",
+      pitch: "+0Hz",
     },
     script: {
       durationSec: 60,
@@ -170,6 +172,7 @@ export function mergeConfig(raw: unknown): EarfulConfig {
   }
   if (typeof tts.voice === "string" && tts.voice.trim()) base.tts.voice = tts.voice.trim();
   if (typeof tts.rate === "string" && /^[+-]\d+%$/.test(tts.rate.trim())) base.tts.rate = tts.rate.trim();
+  if (typeof tts.pitch === "string" && /^[+-]\d+(Hz|st|%)$/.test(tts.pitch.trim())) base.tts.pitch = tts.pitch.trim();
 
   if (typeof script.durationSec === "number") {
     base.script.durationSec = clampInt(script.durationSec, 15, 300, 60);

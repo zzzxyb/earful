@@ -57,7 +57,7 @@ describe("mergeConfig", () => {
   test("clamps and validates values", () => {
     const cfg = mergeConfig({
       llm: { model: "my-model", apiKey: "  key  " },
-      tts: { provider: "bogus", rate: "fast" },
+      tts: { provider: "bogus", rate: "fast", pitch: "low" },
       script: { durationSec: 9999 },
       daemon: { port: 80 },
       adapters: { orcaPollMs: 10 },
@@ -65,10 +65,18 @@ describe("mergeConfig", () => {
     expect(cfg.llm.model).toBe("my-model");
     expect(cfg.llm.apiKey).toBe("key");
     expect(cfg.tts.provider).toBe("auto");
-    expect(cfg.tts.rate).toBe("+0%");
+    expect(cfg.tts.rate).toBe("-5%");
+    expect(cfg.tts.pitch).toBe("+0Hz");
     expect(cfg.script.durationSec).toBe(300);
     expect(cfg.daemon.port).toBe(1024);
     expect(cfg.adapters.orcaPollMs).toBe(400);
+  });
+
+  test("accepts valid voice rate and pitch", () => {
+    const cfg = mergeConfig({ tts: { rate: "-8%", pitch: "-2Hz", voice: "zh-CN-YunxiNeural" } });
+    expect(cfg.tts.rate).toBe("-8%");
+    expect(cfg.tts.pitch).toBe("-2Hz");
+    expect(cfg.tts.voice).toBe("zh-CN-YunxiNeural");
   });
 
   test("applies environment overrides", () => {
